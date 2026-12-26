@@ -7,6 +7,10 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiInfo
+import android.net.wifi.WifiManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import java.io.ByteArrayOutputStream
@@ -64,8 +68,26 @@ class MainActivity : FlutterActivity() {
         "lock" to (getSystemService(KEYGUARD_SERVICE) as KeyguardManager).isDeviceSecure,
         "adb" to flag(Settings.Global.ADB_ENABLED),
         "dev" to flag(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED),
-        "patch" to Build.VERSION.SECURITY_PATCH
+        "patch" to Build.VERSION.SECURITY_PATCH,
+        "wifi" to wifi()
     )
+
+    // none: غير متصل، weak: مفتوحة أو WEP، ok: مشفرة، unknown: تعذر التحديد
+    @Suppress("DEPRECATION")
+    private fun wifi(): String = try {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) "none"
+        else if (Build.VERSION.SDK_INT < 31) "unknown"
+        else {
+            val wm = applicationContext.getSystemService(WIFI_SERVICE) as WifiManager
+            when (wm.connectionInfo.currentSecurityType) {
+                WifiInfo.SECURITY_TYPE_OPEN, WifiInfo.SECURITY_TYPE_WEP -> "weak"
+                WifiInfo.SECURITY_TYPE_UNKNOWN -> "unknown"
+                else -> "ok"
+            }
+        }
+    } catch (e: Exception) { "unknown" }
 
     @Suppress("DEPRECATION")
     private fun fromFile(pkg: String): Boolean = try {
@@ -135,6 +157,13 @@ class MainActivity : FlutterActivity() {
             "name" to (p.applicationInfo?.loadLabel(packageManager)?.toString() ?: p.packageName),
             "package" to p.packageName,
             "icon" to icon(p.packageName),
+            "perms" to listOfNotNull(
+                "camera".takeIf { has("CAMERA") },
+                "mic".takeIf { has("RECORD_AUDIO") },
+                "location".takeIf { has("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION") },
+                "sms".takeIf { has("READ_SMS", "RECEIVE_SMS") },
+                "contacts".takeIf { has("READ_CONTACTS") }
+            ),
             "score" to score,
             "trusted" to (p.packageName in trusted()),
             "recent" to (System.currentTimeMillis() - p.firstInstallTime < 30L * 86400000),
