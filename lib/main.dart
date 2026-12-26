@@ -6,9 +6,6 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 const channel = MethodChannel('aman/scan');
 const night = Color(0xFF0B2F33);
-const mint = Color(0xFF5FE0B0);
-const amber = Color(0xFFF2B84B);
-const coral = Color(0xFFF0705E);
 
 void main() => runApp(const AmanApp());
 
@@ -31,8 +28,7 @@ class AmanApp extends StatelessWidget {
       );
 }
 
-int risk(Map a) => a['score'] as int;
-Color riskColor(int s) => s >= 6 ? coral : (s >= 3 ? amber : mint);
+int risk(Map a) => a['trusted'] == true ? 0 : a['score'] as int;
 String riskLabel(int s) =>
     s >= 6 ? 'راجعه الآن' : (s >= 3 ? 'يستحق المراجعة' : 'لا ملاحظات مهمة');
 
@@ -51,7 +47,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   String? error;
   int tab = 0;
   String query = '';
-  bool onlyFlagged = true;
+  DateTime? last;
 
   @override
   void dispose() {
@@ -71,6 +67,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       a.sort((x, y) => risk(y).compareTo(risk(x)));
       device = d;
       apps = a;
+      last = DateTime.now();
     } catch (e) {
       error = 'تعذر الفحص. أعد المحاولة.';
     }
@@ -94,94 +91,119 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             'آخر تصحيح ${device?['patch']}. ابحث عن تحديث للنظام', 15),
       ];
 
-  int get index {
-    var lost = 0;
-    for (final c in checks) {
-      if (!c.$2) lost += c.$4;
-    }
-    var fromApps = 0;
-    for (final a in apps) {
-      fromApps += risk(a) >= 6 ? 10 : (risk(a) >= 3 ? 3 : 0);
-    }
-    return max(0, 100 - lost - min(40, fromApps));
-  }
+  static const header = Color(0xFF0B5D4E);
+  static const yellow = Color(0xFFFFD45C);
 
-  Widget dial() {
+  Widget hero() {
     final done = device != null && !busy;
-    final color = index >= 80 ? mint : (index >= 55 ? amber : coral);
+    final notes = apps.where((a) => risk(a) >= 3).length +
+        checks.where((c) => !c.$2).length;
+    final title = busy
+        ? 'جارٍ الفحص…'
+        : !done
+            ? 'افحص هاتفك'
+            : notes == 0
+                ? 'لم نجد ما يستدعي المراجعة'
+                : 'ملاحظات تحتاج مراجعتك: $notes';
+    const white = TextStyle(color: Colors.white);
+    final time = last == null
+        ? 'لم يُجرَ فحص بعد'
+        : 'آخر فحص: ${TimeOfDay.fromDateTime(last!).format(context)}';
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
-      decoration: BoxDecoration(
-          color: night, borderRadius: BorderRadius.circular(32)),
+      color: header,
+      width: double.infinity,
+      padding: EdgeInsets.fromLTRB(
+          20, MediaQuery.of(context).padding.top + 16, 20, 32),
       child: Column(children: [
+        Text('أمان', style: white.copyWith(fontSize: 24, fontWeight: FontWeight.bold)),
+        Text('AMAN', style: white.copyWith(letterSpacing: 4)),
+        const SizedBox(height: 16),
         SizedBox.square(
-          dimension: 210,
+          dimension: 170,
           child: AnimatedBuilder(
             animation: spin,
             builder: (_, __) => CustomPaint(
-              painter: Ring(
-                  busy ? .25 : (done ? index / 100 : 0),
-                  busy ? spin.value : 0,
-                  done ? color : mint),
-              child: Center(
-                child: done
-                    ? Text('$index',
-                        style: const TextStyle(
-                            fontSize: 64,
-                            fontWeight: FontWeight.w800,
-                            color: Colors.white))
-                    : const Icon(Icons.shield_outlined,
-                        size: 72, color: mint),
-              ),
+              painter: Ring(busy ? .25 : 0, spin.value, yellow),
+              child: const Center(
+                  child: Icon(Icons.verified_user, size: 90, color: Colors.white)),
             ),
           ),
         ),
-        const SizedBox(height: 12),
-        Text(
-            busy
-                ? 'نفحص تطبيقاتك…'
-                : (done ? 'مؤشر الخصوصية من 100' : 'هاتفك لم يُفحص بعد'),
-            style: const TextStyle(color: Colors.white, fontSize: 18)),
+        const SizedBox(height: 14),
+        Text(title,
+            textAlign: TextAlign.center, style: white.copyWith(fontSize: 19)),
+        Text(time, style: white),
         const SizedBox(height: 16),
         FilledButton(
           onPressed: busy ? null : scan,
           style: FilledButton.styleFrom(
-              backgroundColor: mint,
+              backgroundColor: yellow,
               foregroundColor: night,
-              minimumSize: const Size(200, 52)),
-          child: Text(done ? 'أعد الفحص' : 'ابدأ الفحص'),
+              minimumSize: const Size.fromHeight(54)),
+          child: const Text('فحص الآن', style: TextStyle(fontSize: 18)),
         ),
       ]),
     );
   }
 
-  Widget stat(String label, int n, Color color) => Expanded(
-        child: Card(
-          child: InkWell(
-            onTap: () => setState(() => tab = 1),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(children: [
-                Icon(Icons.circle, size: 12, color: color),
-                Text('$n', style: Theme.of(context).textTheme.headlineMedium),
-                Text(label, textAlign: TextAlign.center),
-              ]),
-            ),
-          ),
+  Widget mark(bool ok) => CircleAvatar(
+      radius: 17,
+      backgroundColor: ok ? const Color(0xFF10A37A) : const Color(0xFFD98A14),
+      child: Icon(ok ? Icons.check : Icons.priority_high, color: Colors.white));
+
+  Widget section(String title, List<Widget> rows) => Card(
+        margin: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (title.isNotEmpty)
+              Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(title,
+                      style: Theme.of(context).textTheme.titleMedium)),
+            ...rows,
+          ]),
         ),
       );
 
+  Widget summary(String title, int count, String okText, int target) => ListTile(
+        leading: mark(count == 0),
+        title: Text(title),
+        subtitle: Text(count == 0 ? okText : 'ملاحظات: $count'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => setState(() => tab = target),
+      );
+
+  Widget overview() => ListView(padding: EdgeInsets.zero, children: [
+        hero(),
+        if (error != null)
+          Padding(padding: const EdgeInsets.all(12), child: Text(error!)),
+        if (device != null && !busy) ...[
+          section('', [
+            summary('أمان التطبيقات', apps.where((a) => risk(a) >= 3).length,
+                'لا ملاحظات على الأذونات', 1),
+            summary('أمان الجهاز', checks.where((c) => !c.$2).length,
+                'الإعدادات سليمة', 2),
+          ]),
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text('يراجع التطبيق الإعدادات والأذونات، ولا يفحص الفيروسات.',
+                textAlign: TextAlign.center),
+          ),
+        ],
+      ]);
+
   Widget appTile(Map a) => ListTile(
         leading: Image.memory(a['icon'] as Uint8List,
-            width: 44, height: 44, gaplessPlayback: true),
+            width: 42, height: 42, gaplessPlayback: true),
         title: Text('${a['name']}'),
-        subtitle: Text(riskLabel(risk(a))),
-        trailing: Icon(Icons.circle, size: 12, color: riskColor(risk(a))),
+        subtitle: Text(a['trusted'] == true ? 'موثوق' : riskLabel(risk(a))),
+        trailing: mark(risk(a) < 3),
         onTap: () => showModalBottomSheet(
           context: context,
           showDragHandle: true,
           isScrollControlled: true,
-          builder: (_) => SafeArea(
+          builder: (sheet) => SafeArea(
             child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Text('${a['name']}',
@@ -192,13 +214,20 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                       title: Text('$r')),
                 if ((a['reasons'] as List).isEmpty)
                   const ListTile(title: Text('لا ملاحظات على هذا التطبيق')),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: FilledButton(
-                    onPressed: () =>
-                        channel.invokeMethod('open', a['package']),
-                    child: const Text('إدارة الأذونات أو الحذف'),
-                  ),
+                FilledButton(
+                  onPressed: () => channel.invokeMethod('open', a['package']),
+                  child: const Text('إدارة الأذونات أو الحذف'),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    await channel.invokeMethod('trust', a['package']);
+                    if (sheet.mounted) Navigator.pop(sheet);
+                    if (mounted) {
+                      setState(() => a['trusted'] = a['trusted'] != true);
+                    }
+                  },
+                  child: Text(
+                      a['trusted'] == true ? 'إلغاء الثقة' : 'أثق بهذا التطبيق'),
                 ),
               ]),
             ),
@@ -206,62 +235,46 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
         ),
       );
 
-  Widget overview() => ListView(padding: const EdgeInsets.all(16), children: [
-        dial(),
-        if (error != null)
-          Padding(padding: const EdgeInsets.all(12), child: Text(error!)),
-        if (device != null && !busy) ...[
-          const SizedBox(height: 16),
-          Row(children: [
-            stat('راجعها الآن', apps.where((a) => risk(a) >= 6).length, coral),
-            stat('للمراجعة',
-                apps.where((a) => risk(a) >= 3 && risk(a) < 6).length, amber),
-            stat('بلا ملاحظات مهمة',
-                apps.where((a) => risk(a) < 3).length, mint),
-          ]),
-          const SizedBox(height: 16),
-          const Text(
-              'المؤشر يقيّم الإعدادات والأذونات، وليس فحصاً للفيروسات.',
-              textAlign: TextAlign.center),
-        ],
-      ]);
-
   Widget appList() {
-    final list = apps
+    if (device == null) {
+      return const Center(child: Text('ابدأ الفحص من الصفحة الرئيسية'));
+    }
+    final found = apps
         .where((a) =>
-            (!onlyFlagged || risk(a) >= 3) &&
             '${a['name']}'.toLowerCase().contains(query.toLowerCase()))
         .toList();
-    return Column(children: [
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: TextFormField(
-          initialValue: query,
-          decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search), hintText: 'ابحث عن تطبيق'),
-          onChanged: (v) => setState(() => query = v),
-        ),
+    Widget group(String title, bool Function(Map) test) {
+      final rows = found.where(test).map(appTile).toList();
+      return rows.isEmpty ? const SizedBox() : section(title, rows);
+    }
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: TextFormField(
+              initialValue: query,
+              decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search), hintText: 'ابحث عن تطبيق'),
+              onChanged: (v) => setState(() => query = v),
+            ),
+          ),
+          group('تحتاج مراجعة', (a) => risk(a) >= 3),
+          group('مثبتة حديثاً',
+              (a) => a['recent'] == true && a['trusted'] != true && risk(a) < 3),
+          group('التطبيقات الموثوقة', (a) => a['trusted'] == true),
+          group('بقية التطبيقات',
+              (a) => a['recent'] != true && a['trusted'] != true && risk(a) < 3),
+        ]),
       ),
-      SwitchListTile(
-          title: const Text('ما يحتاج مراجعة فقط'),
-          value: onlyFlagged,
-          onChanged: (v) => setState(() => onlyFlagged = v)),
-      Expanded(
-        child: list.isEmpty
-            ? Center(
-                child: Text(device == null
-                    ? 'ابدأ الفحص من الصفحة الرئيسية'
-                    : 'لا توجد تطبيقات مطابقة'))
-            : ListView.builder(
-                itemCount: list.length,
-                itemBuilder: (_, i) => appTile(list[i])),
-      ),
-    ]);
+    );
   }
 
   Widget deviceList() => device == null
       ? const Center(child: Text('ابدأ الفحص من الصفحة الرئيسية'))
-      : ListView(children: [
+      : ListView(padding: const EdgeInsets.only(top: 48), children: [
           for (final c in checks)
             ListTile(
               leading: Icon(c.$2 ? Icons.check_circle : Icons.error,
@@ -273,7 +286,6 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('أمان')),
         body: [overview, appList, deviceList][tab](),
         bottomNavigationBar: NavigationBar(
           selectedIndex: tab,
