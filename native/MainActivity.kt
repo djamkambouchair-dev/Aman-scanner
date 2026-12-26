@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.graphics.Bitmap
@@ -30,6 +31,13 @@ class MainActivity : FlutterActivity() {
                             runOnUiThread { result.error("scan", e.message, null) }
                         }
                     }.start()
+                    "trust" -> {
+                        val set = trusted().toMutableSet()
+                        val pkg = call.arguments as String
+                        if (!set.remove(pkg)) set.add(pkg)
+                        prefs().edit().putStringSet("trusted", set).apply()
+                        result.success(null)
+                    }
                     "open" -> {
                         startActivity(
                             Intent(
@@ -44,6 +52,11 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    private fun prefs() = getSharedPreferences("aman", MODE_PRIVATE)
+
+    private fun trusted(): Set<String> =
+        prefs().getStringSet("trusted", emptySet()) ?: emptySet()
+
     private fun flag(name: String) =
         Settings.Global.getInt(contentResolver, name, 0) == 1
 
@@ -55,26 +68,30 @@ class MainActivity : FlutterActivity() {
     )
 
     @Suppress("DEPRECATION")
-    private fun installer(pkg: String): String? = try {
-        if (Build.VERSION.SDK_INT >= 30)
-            packageManager.getInstallSourceInfo(pkg).installingPackageName
-        else packageManager.getInstallerPackageName(pkg)
-    } catch (e: Exception) { null }
+    private fun fromFile(pkg: String): Boolean = try {
+        val installers = setOf(
+            "com.google.android.packageinstaller", "com.android.packageinstaller",
+            "com.samsung.android.packageinstaller"
+        )
+        if (Build.VERSION.SDK_INT >= 30) {
+            val info = packageManager.getInstallSourceInfo(pkg)
+            val local = Build.VERSION.SDK_INT >= 33 &&
+                (info.packageSource == PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE ||
+                    info.packageSource == PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
+            local || info.installingPackageName in installers
+        } else packageManager.getInstallerPackageName(pkg) in installers
+    } catch (e: Exception) { false }
 
     private fun apps(): List<Map<String, Any>> {
         val accessibility = Settings.Secure.getString(
             contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: ""
-        val stores = setOf(
-            "com.android.vending", "com.sec.android.app.samsungapps",
-            "com.huawei.appmarket", "com.xiaomi.mipicks", "com.amazon.venezia"
-        )
         return packageManager.getInstalledPackages(PackageManager.GET_PERMISSIONS)
             .filter {
                 val f = it.applicationInfo?.flags ?: 0
                 f and ApplicationInfo.FLAG_SYSTEM == 0 && it.packageName != packageName
             }
-            .map { inspect(it, accessibility, stores) }
+            .map { inspect(it, accessibility) }
     }
 
     private fun icon(pkg: String): ByteArray {
@@ -88,7 +105,7 @@ class MainActivity : FlutterActivity() {
         return out.toByteArray()
     }
 
-    private fun inspect(p: PackageInfo, accessibility: String, stores: Set<String>): Map<String, Any> {
+    private fun inspect(p: PackageInfo, accessibility: String): Map<String, Any> {
         val granted = mutableSetOf<String>()
         p.requestedPermissions?.forEachIndexed { i, name ->
             val flags = p.requestedPermissionsFlags?.get(i) ?: 0
@@ -104,21 +121,23 @@ class MainActivity : FlutterActivity() {
         if (has("READ_SMS", "RECEIVE_SMS")) add(3, "يقرأ الرسائل النصية")
         if (p.requestedPermissions?.contains("android.permission.SYSTEM_ALERT_WINDOW") == true)
             add(1, "يطلب الظهور فوق التطبيقات")
-        if (has("RECORD_AUDIO")) add(1, "مسموح له بالميكروفون")
-        if (has("CAMERA")) add(1, "مسموح له بالكاميرا")
+        // أذونات عادية: تُعرض للعلم ولا ترفع درجة الخطر
+        if (has("RECORD_AUDIO")) add(0, "مسموح له بالميكروفون")
+        if (has("CAMERA")) add(0, "مسموح له بالكاميرا")
         if (has("ACCESS_BACKGROUND_LOCATION")) add(2, "يعرف موقعك في الخلفية")
         if (has("READ_CONTACTS")) add(1, "يقرأ جهات الاتصال")
-        // التطبيقات الموقعة بمفتاح النظام جاءت من صانع الهاتف
+        // لا ننبه إلا عند وجود دليل على التثبيت من ملف APK
         val maker = packageManager.checkSignatures("android", p.packageName) ==
             PackageManager.SIGNATURE_MATCH
-        if (!maker && installer(p.packageName) !in stores)
-            add(2, "مصدر التثبيت ليس متجراً معروفاً")
+        if (!maker && fromFile(p.packageName)) add(3, "ثُبّت من ملف APK خارج المتجر")
 
         return mapOf(
             "name" to (p.applicationInfo?.loadLabel(packageManager)?.toString() ?: p.packageName),
             "package" to p.packageName,
             "icon" to icon(p.packageName),
             "score" to score,
+            "trusted" to (p.packageName in trusted()),
+            "recent" to (System.currentTimeMillis() - p.firstInstallTime < 30L * 86400000),
             "reasons" to reasons
         )
     }
