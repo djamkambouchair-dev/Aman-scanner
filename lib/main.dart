@@ -89,7 +89,61 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             'أوقفها إن لم تكن تحتاجها', 5),
         ('تحديث الأمان', !oldPatch,
             'آخر تصحيح ${device?['patch']}. ابحث عن تحديث للنظام', 15),
+        if (device?['wifi'] == 'weak')
+          ('شبكة Wi-Fi غير آمنة', false,
+              'لا تدخل كلمات سر أو بيانات بنكية على هذه الشبكة', 0),
       ];
+
+  String get wifiText => switch (device?['wifi']) {
+        'ok' => 'الشبكة الحالية مشفرة',
+        'weak' => 'الشبكة مفتوحة أو ضعيفة التشفير',
+        'none' => 'غير متصل بشبكة Wi-Fi',
+        _ => 'تعذر تحديد نوع التشفير',
+      };
+
+  Widget permissions() {
+    if (device == null) {
+      return const Center(child: Text('ابدأ الفحص من الصفحة الرئيسية'));
+    }
+    const groups = [
+      ('camera', 'الكاميرا', Icons.photo_camera),
+      ('mic', 'الميكروفون', Icons.mic),
+      ('location', 'الموقع', Icons.location_on),
+      ('sms', 'الرسائل النصية', Icons.sms),
+      ('contacts', 'جهات الاتصال', Icons.contacts),
+    ];
+    return SafeArea(
+      child: ListView(children: [
+        const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+                'التطبيقات التي ثبتّها ولديها الإذن. اضغط على تطبيق لتعديل أذوناته، ثم أعد الفحص.')),
+        for (final g in groups)
+          Builder(builder: (_) {
+            final list = apps
+                .where((a) => (a['perms'] as List).contains(g.$1))
+                .toList();
+            return Card(
+              margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              child: ExpansionTile(
+                leading: Icon(g.$3),
+                title: Text(g.$2),
+                subtitle: Text('عدد التطبيقات: ${list.length}'),
+                children: [
+                  for (final a in list)
+                    ListTile(
+                      leading: Image.memory(a['icon'] as Uint8List, width: 36),
+                      title: Text('${a['name']}'),
+                      trailing: const Icon(Icons.open_in_new),
+                      onTap: () => channel.invokeMethod('open', a['package']),
+                    ),
+                ],
+              ),
+            );
+          }),
+      ]),
+    );
+  }
 
   static const header = Color(0xFF0B5D4E);
   static const yellow = Color(0xFFFFD45C);
@@ -275,6 +329,10 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   Widget deviceList() => device == null
       ? const Center(child: Text('ابدأ الفحص من الصفحة الرئيسية'))
       : ListView(padding: const EdgeInsets.only(top: 48), children: [
+          ListTile(
+              leading: const Icon(Icons.wifi),
+              title: const Text('شبكة Wi-Fi'),
+              subtitle: Text(wifiText)),
           for (final c in checks)
             ListTile(
               leading: Icon(c.$2 ? Icons.check_circle : Icons.error,
@@ -286,7 +344,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: [overview, appList, deviceList][tab](),
+        body: [overview, appList, deviceList, permissions][tab](),
         bottomNavigationBar: NavigationBar(
           selectedIndex: tab,
           onDestinationSelected: (i) => setState(() => tab = i),
@@ -296,6 +354,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             NavigationDestination(icon: Icon(Icons.apps), label: 'التطبيقات'),
             NavigationDestination(
                 icon: Icon(Icons.phone_android), label: 'الجهاز'),
+            NavigationDestination(
+                icon: Icon(Icons.lock_outline), label: 'الأذونات'),
           ],
         ),
       );
