@@ -23,6 +23,8 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>\n    <application|' $M
           sed -i 's|android:label="[^"]*"|android:label="أمان"|' $M
+          rm android/app/src/main/res/mipmap-*/ic_launcher.png
+          cp native/icon.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
           cat native/signing.gradle.kts >> android/app/build.gradle.kts
           rm -rf test
       - name: Restore keystore
