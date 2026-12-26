@@ -329,6 +329,16 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   Widget deviceList() => device == null
       ? const Center(child: Text('ابدأ الفحص من الصفحة الرئيسية'))
       : ListView(padding: const EdgeInsets.only(top: 48), children: [
+          SwitchListTile(
+              secondary: const Icon(Icons.notifications_active_outlined),
+              title: const Text('تنبيه التطبيقات الجديدة'),
+              subtitle: const Text(
+                  'يتحقق دورياً وقد يتأخر التنبيه. اسمح بالإشعارات.'),
+              value: device?['watch'] == true,
+              onChanged: (v) async {
+                await channel.invokeMethod('watch', v);
+                if (mounted) setState(() => device?['watch'] = v);
+              }),
           ListTile(
               leading: const Icon(Icons.wifi),
               title: const Text('شبكة Wi-Fi'),
