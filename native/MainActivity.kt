@@ -6,6 +6,9 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import java.io.ByteArrayOutputStream
 import android.os.Build
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
@@ -74,6 +77,17 @@ class MainActivity : FlutterActivity() {
             .map { inspect(it, accessibility, stores) }
     }
 
+    private fun icon(pkg: String): ByteArray {
+        val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        val drawable = packageManager.getApplicationIcon(pkg)
+        drawable.setBounds(0, 0, 96, 96)
+        drawable.draw(Canvas(bitmap))
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bitmap.recycle()
+        return out.toByteArray()
+    }
+
     private fun inspect(p: PackageInfo, accessibility: String, stores: Set<String>): Map<String, Any> {
         val granted = mutableSetOf<String>()
         p.requestedPermissions?.forEachIndexed { i, name ->
@@ -94,11 +108,16 @@ class MainActivity : FlutterActivity() {
         if (has("CAMERA")) add(1, "مسموح له بالكاميرا")
         if (has("ACCESS_BACKGROUND_LOCATION")) add(2, "يعرف موقعك في الخلفية")
         if (has("READ_CONTACTS")) add(1, "يقرأ جهات الاتصال")
-        if (installer(p.packageName) !in stores) add(2, "لم يُثبَّت من متجر معروف")
+        // التطبيقات الموقعة بمفتاح النظام جاءت من صانع الهاتف
+        val maker = packageManager.checkSignatures("android", p.packageName) ==
+            PackageManager.SIGNATURE_MATCH
+        if (!maker && installer(p.packageName) !in stores)
+            add(2, "مصدر التثبيت ليس متجراً معروفاً")
 
         return mapOf(
             "name" to (p.applicationInfo?.loadLabel(packageManager)?.toString() ?: p.packageName),
             "package" to p.packageName,
+            "icon" to icon(p.packageName),
             "score" to score,
             "reasons" to reasons
         )
