@@ -1,6 +1,5 @@
 name: Build
 on:
-  
   workflow_dispatch:
 permissions:
   contents: write
@@ -16,12 +15,16 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
       - name: Create Android project
         run: |
           flutter create --platforms=android --org com.mabrouk --project-name aman_scanner .
-          cp native/MainActivity.kt android/app/src/main/kotlin/com/mabrouk/aman_scanner/MainActivity.kt
+          cp native/*.kt android/app/src/main/kotlin/com/mabrouk/aman_scanner/
           M=android/app/src/main/AndroidManifest.xml
-          sed -i 's|<application|<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>\n    <application|' $M
+          for P in QUERY_ALL_PACKAGES ACCESS_NETWORK_STATE ACCESS_WIFI_STATE POST_NOTIFICATIONS RECEIVE_BOOT_COMPLETED; do
+            sed -i "s|<application|<uses-permission android:name=\"android.permission.$P\"/>\n    <application|" $M
+          done
+          sed -i 's|</application>|<service android:name=".WatchJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>\n    </application>|' $M
           sed -i 's|android:label="[^"]*"|android:label="أمان Aman"|' $M
           rm android/app/src/main/res/mipmap-*/ic_launcher.png
           cp native/icon.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
@@ -50,5 +53,5 @@ jobs:
           gh release create "v1.0.0-${{ github.run_number }}" \
             build/app/outputs/flutter-apk/app-release.apk \
             build/app/outputs/bundle/release/app-release.aab \
-            --title "أمان ${{ github.run_number }}" \
-            --notes "نسخة تجريبية"
+            --title "Aman ${{ github.run_number }}" \
+            --notes "test build"
