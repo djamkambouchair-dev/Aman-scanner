@@ -22,7 +22,7 @@ jobs:
           cp native/MainActivity.kt android/app/src/main/kotlin/com/mabrouk/aman_scanner/MainActivity.kt
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>\n    <application|' $M
-          sed -i 's|android:label="[^"]*"|android:label="أمان"|' $M
+          sed -i 's|android:label="[^"]*"|android:label="أمان Aman"|' $M
           rm android/app/src/main/res/mipmap-*/ic_launcher.png
           cp native/icon.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
           cat native/signing.gradle.kts >> android/app/build.gradle.kts
