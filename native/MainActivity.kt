@@ -35,6 +35,13 @@ class MainActivity : FlutterActivity() {
                             runOnUiThread { result.error("scan", e.message, null) }
                         }
                     }.start()
+                    "watch" -> {
+                        val on = call.arguments as Boolean
+                        if (on && Build.VERSION.SDK_INT >= 33)
+                            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+                        WatchJob.set(this, on)
+                        result.success(null)
+                    }
                     "trust" -> {
                         val set = trusted().toMutableSet()
                         val pkg = call.arguments as String
@@ -69,7 +76,8 @@ class MainActivity : FlutterActivity() {
         "adb" to flag(Settings.Global.ADB_ENABLED),
         "dev" to flag(Settings.Global.DEVELOPMENT_SETTINGS_ENABLED),
         "patch" to Build.VERSION.SECURITY_PATCH,
-        "wifi" to wifi()
+        "wifi" to wifi(),
+        "watch" to WatchJob.watching(this)
     )
 
     // none: غير متصل، weak: مفتوحة أو WEP، ok: مشفرة، unknown: تعذر التحديد
